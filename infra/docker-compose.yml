@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cpd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cpd_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-cpd_registry}
+    ports:
+      - "5432:5432"
+    volumes:
+      - cpd_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cpd} -d ${POSTGRES_DB:-cpd_registry}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - cpd_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  cv:
+    build:
+      context: ../ml/mock_cv
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ../backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-cpd}:${POSTGRES_PASSWORD:-cpd_dev_password}@postgres:5432/${POSTGRES_DB:-cpd_registry}
+      REDIS_URL: redis://redis:6379/0
+      CV_SERVICE_URL: http://cv:8001
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USE_SSL: "false"
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      cv:
+        condition: service_healthy
+
+volumes:
+  cpd_postgres_data:
+  cpd_minio_data:

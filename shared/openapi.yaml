@@ -1,0 +1,236 @@
+openapi: 3.0.3
+info:
+  title: Counterfeit Pesticide Detection Platform API
+  description: REST API for scanning QR/barcodes, verifying batch registry data, uploading label photos, and executing decision fusion rules.
+  version: 0.1.0
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      operationId: checkHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  version:
+                    type: string
+                    example: 0.1.0
+                  service:
+                    type: string
+                    example: counterfeit-pesticide-detection-api
+
+  /v1/verifications:
+    post:
+      summary: Submit scan payload and label photo for verification
+      operationId: createVerification
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - scanned_payload
+              properties:
+                scanned_payload:
+                  type: string
+                  description: Scanned QR or barcode text
+                  example: "CPD:MFG01:PROD100:B2026-001"
+                device_hash:
+                  type: string
+                  description: Optional client device hash
+                  example: "dev-hash-12345"
+                image:
+                  type: string
+                  format: binary
+                  description: Label photo captured by camera
+      responses:
+        '200':
+          description: Verification verdict produced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+        '400':
+          description: Invalid payload or bad file format
+
+  /v1/verifications/{id}:
+    get:
+      summary: Get verification result by ID
+      operationId: getVerificationById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Verification record details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+        '404':
+          description: Verification record not found
+
+  /v1/products:
+    get:
+      summary: List registered products
+      operationId: listProducts
+      responses:
+        '200':
+          description: List of products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductResponse'
+
+  /v1/products/{id}:
+    get:
+      summary: Get product details
+      operationId: getProductById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '404':
+          description: Product not found
+
+  /v1/ingest/batches:
+    post:
+      summary: Register batch records (Manufacturer Ingest)
+      operationId: ingestBatch
+      parameters:
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchIngestRequest'
+      responses:
+        '201':
+          description: Batch registered successfully
+        '401':
+          description: Unauthorized - Invalid API Key
+
+components:
+  schemas:
+    VerificationResponse:
+      type: object
+      required:
+        - verification_id
+        - verdict
+        - confidence
+        - reason_codes
+        - guidance
+        - signal_snapshot
+        - created_at
+      properties:
+        verification_id:
+          type: string
+          format: uuid
+        verdict:
+          type: string
+          enum: [genuine, suspicious, cannot_verify]
+        confidence:
+          type: number
+          format: float
+        reason_codes:
+          type: array
+          items:
+            type: string
+        guidance:
+          type: string
+        product:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+            display_name:
+              type: string
+            manufacturer_name:
+              type: string
+        batch:
+          type: object
+          nullable: true
+          properties:
+            batch_number:
+              type: string
+            expiry_date:
+              type: string
+            status:
+              type: string
+        signal_snapshot:
+          type: object
+        created_at:
+          type: string
+
+    ProductResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        manufacturer_id:
+          type: string
+        regulatory_id:
+          type: string
+        display_name:
+          type: string
+        brand_name:
+          type: string
+        reference_image_url:
+          type: string
+
+    BatchIngestRequest:
+      type: object
+      required:
+        - manufacturer_id
+        - product_id
+        - batch_number
+        - expiry_date
+        - qr_payload
+      properties:
+        manufacturer_id:
+          type: string
+        product_id:
+          type: string
+        batch_number:
+          type: string
+        registration_number:
+          type: string
+        mfg_date:
+          type: string
+          format: date
+        expiry_date:
+          type: string
+          format: date
+        qr_payload:
+          type: string
+        reference_image_url:
+          type: string
